@@ -1,0 +1,211 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AnuncioStatus {
+  RASCUNHO
+  ATIVO
+  PAUSADO
+  ENCERRADO
+  VENDIDO
+  ARQUIVADO
+}
+
+enum AnuncioTipo {
+  VENDA
+  ALUGUEL
+  SERVICO
+  DOACAO
+  OUTRO
+}
+
+enum UsuarioStatus {
+  PENDENTE
+  ATIVO
+  BLOQUEADO
+}
+
+enum UsuarioRole {
+  MORADOR
+  ADMIN
+}
+
+model Usuario {
+  id        String  @id @default(cuid())
+  email     String  @unique
+  nome      String?
+  telefone  String?
+  senhaHash String?
+  avatarUrl String?
+
+  status UsuarioStatus @default(ATIVO)
+  role   UsuarioRole  @default(MORADOR)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  unidades Unidade[]
+  anuncios Anuncio[]
+
+  conversasComoVisitante Conversa[] @relation("ConversaVisitante")
+
+  mensagens Mensagem[]
+
+  avaliacoesFeitas     Avaliacao[] @relation("AvaliacaoAvaliador")
+  avaliacoesRecebidas  Avaliacao[] @relation("AvaliacaoAvaliado")
+
+  @@map("usuarios")
+}
+
+/// Unidade habitacional vinculada ao morador (bloco, número, condomínio).
+model Unidade {
+  id             String @id @default(cuid())
+  usuarioId      String
+  usuario        Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  condominioNome String
+  bloco          String?
+  numero         String
+  complemento    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  anuncios Anuncio[]
+
+  @@index([usuarioId])
+  @@map("unidades")
+}
+
+model Categoria {
+  id        String  @id @default(cuid())
+  nome      String
+  slug      String  @unique
+  descricao String?
+  iconeUrl  String?
+  ordem     Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  anuncios Anuncio[]
+
+  @@map("categorias")
+}
+
+model Anuncio {
+  id        String @id @default(cuid())
+  titulo    String
+  descricao String @db.Text
+
+  preco Decimal @db.Decimal(12, 2)
+  moeda String  @default("BRL") @db.VarChar(3)
+
+  tipo AnuncioTipo?
+
+  usuarioId String
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  categoriaId String
+  categoria   Categoria @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+
+  unidadeId String?
+  unidade   Unidade? @relation(fields: [unidadeId], references: [id], onDelete: SetNull)
+
+  status      AnuncioStatus @default(RASCUNHO)
+  publicadoEm DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  fotos      FotoAnuncio[]
+  conversas  Conversa[]
+  avaliacoes Avaliacao[]
+
+  @@index([usuarioId])
+  @@index([categoriaId])
+  @@index([unidadeId])
+  @@index([status])
+  @@index([tipo])
+  @@map("anuncios")
+}
+
+model FotoAnuncio {
+  id        String @id @default(cuid())
+  anuncioId String
+  anuncio   Anuncio @relation(fields: [anuncioId], references: [id], onDelete: Cascade)
+
+  url     String
+  ordem   Int     @default(0)
+  legenda String?
+
+  createdAt DateTime @default(now())
+
+  @@index([anuncioId, ordem])
+  @@map("fotos_anuncio")
+}
+
+/// Thread entre o anunciante e um interessado sobre um anúncio específico.
+model Conversa {
+  id        String @id @default(cuid())
+  anuncioId String
+  anuncio   Anuncio @relation(fields: [anuncioId], references: [id], onDelete: Cascade)
+
+  visitanteId String
+  visitante   Usuario @relation("ConversaVisitante", fields: [visitanteId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  mensagens Mensagem[]
+
+  @@unique([anuncioId, visitanteId])
+  @@index([visitanteId])
+  @@map("conversas")
+}
+
+model Mensagem {
+  id         String @id @default(cuid())
+  conversaId String
+  conversa   Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+
+  remetenteId String
+  remetente   Usuario @relation(fields: [remetenteId], references: [id], onDelete: Cascade)
+
+  conteudo String  @db.Text
+  lida     Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([conversaId, createdAt])
+  @@index([remetenteId])
+  @@map("mensagens")
+}
+
+/// Avaliação associada a um anúncio (quem avalia × anunciado).
+model Avaliacao {
+  id        String @id @default(cuid())
+  anuncioId String
+  anuncio   Anuncio @relation(fields: [anuncioId], references: [id], onDelete: Cascade)
+
+  avaliadorId String
+  avaliador   Usuario @relation("AvaliacaoAvaliador", fields: [avaliadorId], references: [id], onDelete: Cascade)
+
+  avaliadoId String
+  avaliado   Usuario @relation("AvaliacaoAvaliado", fields: [avaliadoId], references: [id], onDelete: Cascade)
+
+  nota       Int // 1–5 (validar na aplicação)
+  comentario String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([anuncioId, avaliadorId])
+  @@index([avaliadoId])
+  @@map("avaliacoes")
+}
